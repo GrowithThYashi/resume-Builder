@@ -24,7 +24,9 @@
    1. CONSTANTS AND HELPERS
 ========================================================= */
 
-const STORAGE_KEY = "resumeStudioData_v2";
+const STORAGE_KEY = "resumeStudioData_v3";
+const LEGACY_STORAGE_KEY = "resumeStudioData_v2";
+const ACTIVE_DRAFT_KEY = "careerStudioActiveDraft_v1";
 const DB_NAME = "ResumeStudioAssets";
 const DB_VERSION = 1;
 const STORE_NAME = "uploads";
@@ -153,6 +155,7 @@ function clearChildren(element) {
 ========================================================= */
 
 const screens = {
+    dashboard: getElement("dashboardScreen"),
     welcome: getElement("welcomeScreen"),
     templates: getElement("templateScreen"),
     personal: getElement("personalScreen"),
@@ -171,6 +174,8 @@ function showScreen(screenName) {
         hideElement(screen);
     });
 
+    document.body.classList.toggle("dashboard-active", screenName === "dashboard");
+
     const selectedScreen = screens[screenName];
 
     if (!selectedScreen) {
@@ -178,10 +183,29 @@ function showScreen(screenName) {
         return;
     }
 
-    showElement(
-        selectedScreen,
-        screenName === "welcome" ? "flex" : "block"
-    );
+    // The dashboard is a two-column CSS Grid. Do not override its
+    // grid display with the generic block display used by form screens.
+    const displayMode = screenName === "dashboard"
+        ? "grid"
+        : screenName === "welcome"
+            ? "flex"
+            : "block";
+
+    showElement(selectedScreen, displayMode);
+
+    const dashboardReturn = getElement("dashboardReturnButton");
+    if (dashboardReturn) {
+        dashboardReturn.hidden = screenName === "dashboard";
+    }
+
+    if (screenName === "dashboard") {
+        updateCareerStudioDashboard();
+    }
+
+    document.querySelectorAll(".cs-nav button").forEach(button => {
+        button.classList.toggle("active", button.dataset.goScreen === screenName ||
+            (screenName === "templates" && button.textContent.includes("My Resumes")));
+    });
 
     window.scrollTo({
         top: 0,
@@ -202,6 +226,8 @@ const defaultResumeData = {
     email: "",
     phone: "",
     location: "",
+    dateOfBirth: "",
+    countryCode: "+91",
     summary: "",
 
     profilePictureKey: "",
@@ -211,6 +237,8 @@ const defaultResumeData = {
 
     skills: [],
 
+    experienceChoice: "",
+    experiences: [],
     experience: {
         hasExperience: true,
         role: "",
@@ -393,65 +421,94 @@ async function getStoredFileUrl(key) {
 ========================================================= */
 
 function saveState() {
+    // A draft is persisted only after the user has actually entered data.
+    // Dashboard navigation and template browsing must never create a phantom draft.
+    if (localStorage.getItem(ACTIVE_DRAFT_KEY) !== "1") {
+        if (typeof updateCareerStudioDashboard === "function") updateCareerStudioDashboard();
+        return;
+    }
 
     try {
-
         collectAllFormData();
-
         resumeData.selectedTemplate = selectedTemplate;
-
-        localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify(resumeData)
-        );
-
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(resumeData));
+        if (typeof updateCareerStudioDashboard === "function") {
+            updateCareerStudioDashboard();
+        }
     } catch (error) {
-
         console.error("Autosave failed:", error);
     }
 }
 
+function markDraftAsStarted() {
+    localStorage.setItem(ACTIVE_DRAFT_KEY, "1");
+}
+
+function hasMeaningfulDraft(data) {
+    if (!data) return false;
+    const textFields = ["fullName", "role", "email", "phone", "location", "dateOfBirth", "summary"];
+    if (textFields.some(key => String(data[key] || "").trim().length > 0)) return true;
+    if (Array.isArray(data.education) && data.education.some(item => Object.values(item || {}).some(v => String(v || "").trim()))) return true;
+    if (Array.isArray(data.skills) && data.skills.some(item => Object.values(typeof item === "object" ? item : {value:item}).some(v => String(v || "").trim()))) return true;
+    if (Array.isArray(data.experiences) && data.experiences.some(item => Object.values(item || {}).some(v => String(v || "").trim()))) return true;
+    if (Array.isArray(data.certifications) && data.certifications.some(item => Object.values(item || {}).some(v => String(v || "").trim()))) return true;
+    return false;
+}
+
+function clearCurrentDraft() {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(ACTIVE_DRAFT_KEY);
+    resumeData = structuredClone(defaultResumeData);
+    selectedTemplate = "ivory-elegance";
+}
 
 function loadSavedState() {
-
     try {
+        // Ignore and remove the old v2 autosave. It was created by earlier builds
+        // without a reliable "user started a draft" marker and caused phantom drafts.
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+
+        if (localStorage.getItem(ACTIVE_DRAFT_KEY) !== "1") {
+            localStorage.removeItem(STORAGE_KEY);
+            resumeData = structuredClone(defaultResumeData);
+            selectedTemplate = "ivory-elegance";
+            return;
+        }
 
         const savedData = localStorage.getItem(STORAGE_KEY);
-
         if (!savedData) {
+            localStorage.removeItem(ACTIVE_DRAFT_KEY);
+            resumeData = structuredClone(defaultResumeData);
+            selectedTemplate = "ivory-elegance";
             return;
         }
 
         const parsedData = JSON.parse(savedData);
+        if (!hasMeaningfulDraft(parsedData)) {
+            clearCurrentDraft();
+            return;
+        }
 
         resumeData = {
             ...structuredClone(defaultResumeData),
             ...parsedData
         };
-
         resumeData.experience = {
             ...defaultResumeData.experience,
             ...(parsedData.experience || {})
         };
-
         resumeData.portfolio = {
             ...defaultResumeData.portfolio,
             ...(parsedData.portfolio || {})
         };
-
-        selectedTemplate =
-            TEMPLATE_NAMES.includes(resumeData.selectedTemplate)
-                ? resumeData.selectedTemplate
-                : "ivory-elegance";
-
+        selectedTemplate = TEMPLATE_NAMES.includes(resumeData.selectedTemplate)
+            ? resumeData.selectedTemplate
+            : "ivory-elegance";
     } catch (error) {
-
         console.error("Could not restore saved information:", error);
-
-        resumeData = structuredClone(defaultResumeData);
+        clearCurrentDraft();
     }
 }
-
 
 /* =========================================================
    6. FILE UPLOAD HANDLING
@@ -621,6 +678,15 @@ document.querySelectorAll(".template-card").forEach(
 );
 
 
+
+// Explicit delegated handling keeps every template card, including #10, selectable.
+document.addEventListener("click", function(event) {
+    const card = event.target.closest(".template-card[data-template]");
+    if (!card) return;
+    event.preventDefault();
+    updateTemplateSelection(card.dataset.template);
+}, true);
+
 if (continueWithTemplateButton) {
 
     continueWithTemplateButton.addEventListener("click", function () {
@@ -642,6 +708,199 @@ if (backToWelcomeFromTemplates) {
 
 
 /* =========================================================
+   REQUIRED FIELD VALIDATION
+========================================================= */
+function clearValidationErrors(scope = document) {
+    scope.querySelectorAll(".field-error").forEach(node => node.remove());
+    scope.querySelectorAll(".field-invalid").forEach(node => node.classList.remove("field-invalid"));
+    scope.querySelectorAll("[aria-invalid='true']").forEach(node => node.removeAttribute("aria-invalid"));
+    scope.querySelectorAll(".screen-validation-error").forEach(node => node.remove());
+}
+
+function markInvalid(input, message) {
+    if (!input) return false;
+    input.classList.add("field-invalid");
+    input.setAttribute("aria-invalid", "true");
+    const group = input.closest(".form-group") || input.parentElement;
+    if (group && !group.querySelector(":scope > .field-error")) {
+        const error = createElement("span", "field-error", "! " + (message || "This field is required."));
+        group.appendChild(error);
+    }
+    return false;
+}
+
+function validateRequiredInput(input, message) {
+    if (!input || !String(input.value || "").trim()) return markInvalid(input, message);
+    if (input.type === "email" && !input.checkValidity()) return markInvalid(input, "Enter a valid email address.");
+    if (input.type === "url" && !input.checkValidity()) return markInvalid(input, "Enter a valid URL.");
+    return true;
+}
+
+function showScreenValidation(scope, message) {
+    let note = scope.querySelector(".screen-validation-error");
+    if (!note) {
+        note = createElement("p", "screen-validation-error", message);
+        const form = scope.querySelector("form") || scope;
+        form.prepend(note);
+    } else {
+        note.textContent = message;
+    }
+}
+
+function validatePersonalScreen() {
+    const scope = screens.personal;
+    clearValidationErrors(scope);
+    const ids = ["fullName", "role", "email", "phone", "location", "dateOfBirth"];
+    let valid = true;
+    ids.forEach(id => { if (!validateRequiredInput(getElement(id))) valid = false; });
+    const phone = getElement("phone");
+    const selectedCountry = getElement("countryCode");
+    const expectedLength = Number(selectedCountry?.selectedOptions?.[0]?.dataset.length || 0);
+    if (phone && expectedLength && phone.value.replace(/\\D/g, "").length !== expectedLength) {
+        markInvalid(phone, `Enter exactly ${expectedLength} digits for the selected country.`);
+        valid = false;
+    }
+    if (!valid) showScreenValidation(scope, "Please complete all required personal information before continuing.");
+    return valid;
+}
+
+function validateSummaryScreen() {
+    const scope = screens.summary;
+    clearValidationErrors(scope);
+    let valid = true;
+    if (!validateRequiredInput(getElement("summary"), "Your summary is required.")) valid = false;
+    const picture = getElement("profilePicture");
+    if (!(picture?.dataset.fileKey || picture?.files?.length)) {
+        markInvalid(picture, "Please upload your profile picture.");
+        valid = false;
+    }
+    if (!valid) showScreenValidation(scope, "Please add your summary and profile picture before continuing.");
+    return valid;
+}
+
+function validateEducationScreen() {
+    const scope = screens.education;
+    clearValidationErrors(scope);
+    let valid = true;
+    const entries = [...scope.querySelectorAll(".education-entry")];
+    if (!entries.length) valid = false;
+    entries.forEach(entry => {
+        const type = entry.querySelector(".education-type");
+        const degree = entry.querySelector(".degree-program");
+        const customDegree = entry.querySelector(".degree-custom");
+        const diploma = entry.querySelector(".diploma-name");
+        const other = entry.querySelector(".other-education");
+        const required = [
+            [type, "Select your qualification."],
+            [entry.querySelector(".school-university"), "School or university is required."],
+            [entry.querySelector(".percentage-gpa"), "Percentage or GPA is required."],
+            [entry.querySelector(".completion-year"), "Year of completion is required."]
+        ];
+        required.forEach(([input, msg]) => { if (!validateRequiredInput(input, msg)) valid = false; });
+        const t = type?.value || "";
+        if ((t === "UG / Bachelor's Degree" || t === "PG / Master's Degree") && !validateRequiredInput(degree, "Select your degree / program.")) valid = false;
+        if (degree?.value?.toLowerCase().includes("other") && !validateRequiredInput(customDegree, "Enter your degree / program.")) valid = false;
+        if (t === "Diploma" && !validateRequiredInput(diploma, "Enter your diploma name.")) valid = false;
+        if (t === "PhD") {
+            if (!validateRequiredInput(entry.querySelector(".phd-name"), "Enter your PhD name.")) valid = false;
+            if (!validateRequiredInput(entry.querySelector(".phd-institute"), "Enter your institute or university.")) valid = false;
+            if (!entry.querySelector(".phd-studying")?.checked && !validateRequiredInput(entry.querySelector(".phd-year"), "Enter the year of completion.")) valid = false;
+        }
+        if (t === "Other" && !validateRequiredInput(other, "Enter your qualification.")) valid = false;
+    });
+    if (!valid) showScreenValidation(scope, "Complete every required field in each education entry before continuing.");
+    return valid;
+}
+
+function validateSkillsScreen() {
+    const scope = screens.skills;
+    clearValidationErrors(scope);
+    let valid = true;
+    const groups = [...scope.querySelectorAll(".skill-group")];
+    if (!groups.length) valid = false;
+    groups.forEach(group => {
+        const input = group.querySelector(".skill-input");
+        if (!validateRequiredInput(input, "Skill name is required.")) valid = false;
+    });
+    if (!valid) showScreenValidation(scope, "Enter skill. Project uploads are optional.");
+    return valid;
+}
+
+function validateExperienceScreen() {
+    const scope = screens.experience;
+    clearValidationErrors(scope);
+    if (!resumeData.experienceChoice) {
+        showScreenValidation(scope, "Please select YES or NO to continue.");
+        return false;
+    }
+    if (resumeData.experienceChoice === "no") return true;
+    let valid = true;
+    const entries = [...getElement("experienceEntries").querySelectorAll(".experience-entry")];
+    if (!entries.length) valid = false;
+    entries.forEach(entry => {
+        [".experience-role", ".experience-organization", ".experience-description", ".experience-start", ".experience-end"].forEach(selector => {
+            if (!validateRequiredInput(entry.querySelector(selector))) valid = false;
+        });
+    });
+    if (!valid) showScreenValidation(scope, "Complete all fields for every experience entry, or select NO if you have none.");
+    return valid;
+}
+
+function validateCertificationScreen() {
+    const scope = screens.certifications;
+    clearValidationErrors(scope);
+    if (!resumeData.certificationChoice) {
+        showScreenValidation(scope, "Please select YES or NO to continue.");
+        return false;
+    }
+    if (resumeData.certificationChoice === "no") return true;
+    let valid = true;
+    const entries = [scope.querySelector("#certificationFields > .form-group") ? scope.querySelector("#certificationFields") : null].filter(Boolean);
+    if (!validateRequiredInput(getElement("certificateName"))) valid = false;
+    if (!validateRequiredInput(getElement("issuingOrganization"))) valid = false;
+    if (!validateRequiredInput(getElement("certificateYear"))) valid = false;
+    scope.querySelectorAll(".additional-certification-entries .certification-entry").forEach(entry => {
+        [".cert-name", ".cert-organization", ".cert-year"].forEach(selector => {
+            if (!validateRequiredInput(entry.querySelector(selector))) valid = false;
+        });
+    });
+    if (!valid) showScreenValidation(scope, "Certificate name, issuing organization and year are required for every certificate.");
+    return valid;
+}
+
+function validatePortfolioScreen() {
+    const scope = screens.portfolio;
+    clearValidationErrors(scope);
+    const linkedin = getElement("linkedinUrl");
+    const valid = validateRequiredInput(linkedin, "Your LinkedIn profile is required.");
+    if (!valid) showScreenValidation(scope, "Add your LinkedIn profile before generating your resume. Portfolio and GitHub links are optional.");
+    return valid;
+}
+
+function applyRequiredStars() {
+    const labelTargets = [
+        ["#fullName", "Full Name"], ["#role", "Role / Title"],
+        ["#email", "Email"], ["#phone", "Phone"], ["#location", "Location"], ["#dateOfBirth", "Date of Birth"],
+        ["#summary", "Your Summary"], ["#profilePicture", "Add your picture"],
+        [".education-type", "Education / Qualification"],
+        [".school-university", "School / University"],
+        [".percentage-gpa", "Percentage / GPA"], [".completion-year", "Year of Completion"],
+        ["#certificateName", "Certificate Name"], ["#issuingOrganization", "Issuing Organization"],
+        ["#certificateYear", "Year"], ["#linkedinUrl", "LinkedIn profile"], [".skill-input", "Skill"]
+    ];
+    labelTargets.forEach(([selector, text]) => {
+        document.querySelectorAll(selector).forEach(input => {
+            const label = input.id ? document.querySelector(`label[for="${input.id}"]`) : input.closest(".form-group")?.querySelector("label");
+            if (label && !label.querySelector(".required-star")) {
+                const star = createElement("span", "required-star", "*");
+                label.appendChild(document.createTextNode(" "));
+                label.appendChild(star);
+            }
+        });
+    });
+}
+
+/* =========================================================
    9. PERSONAL INFORMATION
 ========================================================= */
 
@@ -650,17 +909,17 @@ const personalFields = [
     "role",
     "email",
     "phone",
-    "location"
+    "location",
+    "dateOfBirth"
 ];
 
 
 function collectPersonalData() {
 
     personalFields.forEach(function (id) {
-
         resumeData[id] = getValue(id);
-
     });
+    resumeData.countryCode = getValue("countryCode") || "+91";
 }
 
 
@@ -673,6 +932,7 @@ if (nextToSummaryButton) {
 
     nextToSummaryButton.addEventListener("click", function () {
 
+        if (!validatePersonalScreen()) return;
         collectPersonalData();
 
         showScreen("summary");
@@ -730,6 +990,7 @@ if (nextToEducationButton) {
 
     nextToEducationButton.addEventListener("click", function () {
 
+        if (!validateSummaryScreen()) return;
         resumeData.summary = getValue("summary");
 
         showScreen("education");
@@ -839,6 +1100,19 @@ function addEducationExtraFields(entry) {
         } else {
             entry.appendChild(streamGroup);
         }
+    }
+
+    let phdGroup = entry.querySelector(".phd-details-group");
+    if (!phdGroup) {
+        phdGroup = createElement("div", "phd-details-group");
+        phdGroup.style.display = "none";
+        phdGroup.innerHTML = `
+          <div class="form-group"><label>PhD Name</label><input class="phd-name" type="text" placeholder="Enter your research / PhD title"></div>
+          <div class="form-group"><label>Institute / University</label><input class="phd-institute" type="text" placeholder="Institute or university"></div>
+          <label class="education-option"><input class="phd-studying" type="checkbox"> Still studying</label>
+          <div class="form-group phd-year-group"><label>Year of Completion</label><input class="phd-year" type="number" min="1950" max="2100" placeholder="YYYY"></div>`;
+        const anchor = entry.querySelector(".completion-group") || entry.lastElementChild;
+        anchor.after(phdGroup);
     }
 }
 
@@ -950,6 +1224,8 @@ function updateEducationFields(entry) {
     const isPolytechnic = type === "Polytechnic";
 
     const isOther = type === "Other";
+    const isPhD = type === "PhD";
+    const phdGroup = entry.querySelector(".phd-details-group");
 
 
     if (degreeGroup) {
@@ -972,11 +1248,10 @@ function updateEducationFields(entry) {
 
 
     if (specializationGroup) {
-
-        showElement(
-            specializationGroup,
-            isUG || isPG || isPolytechnic ? "block" : "none"
-        );
+        showElement(specializationGroup,
+            isPolytechnic ? "block" : "none");
+        const label = specializationGroup.querySelector("label");
+        if (label) label.textContent = isPolytechnic ? "Field / Specialization" : "Specialization";
     }
 
 
@@ -1013,20 +1288,22 @@ function updateEducationFields(entry) {
 
 
     if (streamGroup) {
-
-        showElement(
-            streamGroup,
-            isSchool || isPolytechnic ? "block" : "none"
-        );
+        showElement(streamGroup, type === "12th" ? "block" : "none");
     }
 
+    const stillStudyingGroup = stillStudying?.closest(".education-option");
+    if (stillStudyingGroup) {
+        showElement(stillStudyingGroup, type !== "10th" ? "flex" : "none");
+        if (type === "10th") stillStudying.checked = false;
+    }
 
-    if (completionGroup && stillStudying) {
-
-        showElement(
-            completionGroup,
-            stillStudying.checked ? "none" : "block"
-        );
+    if (completionGroup) {
+        showElement(completionGroup, isPhD ? "none" : "block");
+    }
+    if (phdGroup) {
+        showElement(phdGroup, isPhD ? "block" : "none");
+        const studying = phdGroup.querySelector(".phd-studying")?.checked;
+        showElement(phdGroup.querySelector(".phd-year-group"), studying ? "none" : "block");
     }
 }
 
@@ -1069,16 +1346,15 @@ function setupEducationEntry(entry) {
 
 
     if (degreeProgram) {
-
         degreeProgram.addEventListener("change", function () {
-
             updateEducationFields(entry);
-
             saveState();
-
         });
     }
-
+    entry.querySelector(".phd-studying")?.addEventListener("change", function () {
+        updateEducationFields(entry);
+        saveState();
+    });
 
     updateEducationFields(entry);
 }
@@ -1176,7 +1452,10 @@ function fillEducationEntry(entry, data) {
         ".school-university": data.schoolUniversity,
         ".percentage-gpa": data.percentageGpa,
         ".education-stream": data.stream,
-        ".completion-year": data.completionYear
+        ".completion-year": data.completionYear,
+        ".phd-name": data.phdName,
+        ".phd-institute": data.phdInstitute,
+        ".phd-year": data.phdYear
     };
 
     Object.entries(values).forEach(function ([selector, value]) {
@@ -1195,6 +1474,7 @@ function fillEducationEntry(entry, data) {
         stillStudying.checked = Boolean(data.stillStudying);
     }
 
+    if (entry.querySelector(".phd-studying")) entry.querySelector(".phd-studying").checked = Boolean(data.phdStudying);
     updateEducationFields(entry);
 }
 
@@ -1238,10 +1518,14 @@ function collectEducationData() {
                     entry.querySelector(".education-stream")?.value.trim() || "",
 
                 stillStudying:
-                    Boolean(entry.querySelector(".still-studying")?.checked),
+                    Boolean(entry.querySelector(".still-studying")?.checked || entry.querySelector(".phd-studying")?.checked),
 
                 completionYear:
-                    entry.querySelector(".completion-year")?.value.trim() || ""
+                    entry.querySelector(".completion-year")?.value.trim() || "",
+                phdName: entry.querySelector(".phd-name")?.value.trim() || "",
+                phdInstitute: entry.querySelector(".phd-institute")?.value.trim() || "",
+                phdStudying: Boolean(entry.querySelector(".phd-studying")?.checked),
+                phdYear: entry.querySelector(".phd-year")?.value.trim() || ""
             };
 
 
@@ -1294,6 +1578,7 @@ if (nextToSkillsButton) {
 
     nextToSkillsButton.addEventListener("click", function () {
 
+        if (!validateEducationScreen()) return;
         collectEducationData();
 
         showScreen("skills");
@@ -1367,17 +1652,22 @@ function createSkillEntry(data = {}) {
     const removeButton = createElement(
         "button",
         "remove-skill",
-        "REMOVE SKILL"
+        "×"
     );
 
     removeButton.type = "button";
-
+    removeButton.setAttribute("aria-label", "Remove skill");
+    removeButton.title = "Remove skill";
     removeButton.addEventListener("click", function () {
-
-        group.remove();
-
+        if (skillsList.querySelectorAll(".skill-group").length > 1) {
+            group.remove();
+        } else {
+            input.value = "";
+            fileInput.value = "";
+            delete fileInput.dataset.fileKey;
+            fileName.textContent = "No file selected";
+        }
         saveState();
-
     });
 
 
@@ -1487,10 +1777,12 @@ function setupFirstSkillEntry() {
         const removeButton = createElement(
             "button",
             "remove-skill",
-            "REMOVE SKILL"
+            "×"
         );
 
         removeButton.type = "button";
+        removeButton.setAttribute("aria-label", "Remove skill");
+        removeButton.title = "Remove skill";
 
         removeButton.addEventListener("click", function () {
 
@@ -1583,6 +1875,7 @@ if (nextToProjectsButton) {
 
     nextToProjectsButton.addEventListener("click", function () {
 
+        if (!validateSkillsScreen()) return;
         collectSkillsData();
 
         showScreen("experience");
@@ -1602,95 +1895,113 @@ if (backToEducationButton) {
 
 
 /* =========================================================
-   13. EXPERIENCE
+   13. EXPERIENCE — YES / NO + MULTIPLE ENTRIES
 ========================================================= */
-
-const noExperienceCheckbox = getElement("noExperience");
-
 const experienceFields = getElement("experienceFields");
+const experienceEntries = getElement("experienceEntries");
+const experienceYesButton = getElement("experienceYes");
+const experienceNoButton = getElement("experienceNo");
+const noExperienceMessage = getElement("noExperienceMessage");
+const addExperienceButton = getElement("addExperience");
 
+resumeData.experienceChoice = resumeData.experienceChoice ||
+    (resumeData.experience?.hasExperience === false ? "no" : "");
+resumeData.experiences = Array.isArray(resumeData.experiences) ? resumeData.experiences : [];
 
-function updateExperienceState() {
+function createExperienceEntry(data = {}) {
+    const entry = createElement("div", "experience-entry");
+    entry.dataset.entryId = data.id || makeId();
+    const header = createElement("div", "experience-entry-header");
+    header.appendChild(createElement("strong", "", "Experience details"));
+    const remove = createElement("button", "remove-experience", "×");
+    remove.type = "button";
+    remove.setAttribute("aria-label", "Remove experience");
+    remove.addEventListener("click", () => {
+        if (experienceEntries.querySelectorAll(".experience-entry").length > 1) entry.remove();
+        else entry.querySelectorAll("input,textarea").forEach(input => input.value = "");
+        collectExperienceData(); saveState();
+    });
+    header.appendChild(remove);
+    const fields = [
+        ["Role / Position", "experience-role", "Example: Web Development Intern", data.role],
+        ["Organization", "experience-organization", "Example: ABC Company", data.organization],
+        ["Description", "experience-description", "Describe your responsibilities and achievements...", data.description],
+        ["Start Year", "experience-start", "2025", data.startYear],
+        ["End Year", "experience-end", "2026", data.endYear]
+    ];
+    entry.appendChild(header);
+    fields.forEach(([labelText, className, placeholder, value]) => {
+        const group = createElement("div", "form-group");
+        const label = createElement("label", "", labelText + " ");
+        label.appendChild(createElement("span", "required-star", "*"));
+        let input;
+        if (className === "experience-description") {
+            input = createElement("textarea", className);
+        } else {
+            input = createElement("input", className);
+            input.type = "text";
+        }
+        input.placeholder = placeholder;
+        input.value = value || "";
+        group.append(label, input);
+        entry.appendChild(group);
+    });
+    entry.querySelectorAll("input,textarea").forEach(input => input.addEventListener("input", saveState));
+    return entry;
+}
 
-    const noExperience =
-        Boolean(noExperienceCheckbox?.checked);
-
-    resumeData.experience.hasExperience = !noExperience;
-
-    if (experienceFields) {
-
-        experienceFields.classList.toggle(
-            "disabled",
-            noExperience
-        );
-
-        experienceFields.querySelectorAll("input, textarea").forEach(
-            function (input) {
-
-                input.disabled = noExperience;
-
-            }
-        );
+function setExperienceChoice(choice) {
+    resumeData.experienceChoice = choice;
+    experienceYesButton?.classList.toggle("selected", choice === "yes");
+    experienceNoButton?.classList.toggle("selected", choice === "no");
+    if (choice === "yes") {
+        showElement(experienceFields, "block");
+        hideElement(noExperienceMessage);
+        if (!experienceEntries.querySelector(".experience-entry")) {
+            const existing = resumeData.experiences.length ? resumeData.experiences :
+                (resumeData.experience?.role || resumeData.experience?.organization ? [resumeData.experience] : [{}]);
+            existing.forEach(item => experienceEntries.appendChild(createExperienceEntry(item)));
+        }
+    } else {
+        hideElement(experienceFields);
+        showElement(noExperienceMessage, "block");
+        resumeData.experiences = [];
     }
-
     saveState();
 }
 
-
-if (noExperienceCheckbox) {
-
-    noExperienceCheckbox.addEventListener(
-        "change",
-        updateExperienceState
-    );
-}
-
-
 function collectExperienceData() {
-
-    resumeData.experience = {
-
-        hasExperience: !Boolean(noExperienceCheckbox?.checked),
-
-        role: getValue("experienceRole"),
-
-        organization: getValue("organization"),
-
-        description: getValue("experienceDescription"),
-
-        startYear: getValue("startYear"),
-
-        endYear: getValue("endYear")
-    };
+    const hasExperience = resumeData.experienceChoice === "yes";
+    const entries = hasExperience ? [...experienceEntries.querySelectorAll(".experience-entry")].map(entry => ({
+        id: entry.dataset.entryId || makeId(),
+        role: entry.querySelector(".experience-role")?.value.trim() || "",
+        organization: entry.querySelector(".experience-organization")?.value.trim() || "",
+        description: entry.querySelector(".experience-description")?.value.trim() || "",
+        startYear: entry.querySelector(".experience-start")?.value.trim() || "",
+        endYear: entry.querySelector(".experience-end")?.value.trim() || ""
+    })) : [];
+    resumeData.experiences = entries;
+    resumeData.experience = hasExperience ? {hasExperience:true, ...(entries[0] || {})} :
+        {hasExperience:false, role:"", organization:"", description:"", startYear:"", endYear:""};
 }
 
+experienceYesButton?.addEventListener("click", () => setExperienceChoice("yes"));
+experienceNoButton?.addEventListener("click", () => setExperienceChoice("no"));
+addExperienceButton?.addEventListener("click", () => {
+    experienceEntries.appendChild(createExperienceEntry());
+    saveState();
+});
 
-const nextToCertificationsButton =
-    getElement("nextToCertifications");
-
+const nextToCertificationsButton = getElement("nextToCertifications");
 const backToSkillsButton = getElement("backToSkills");
-
-
 if (nextToCertificationsButton) {
-
     nextToCertificationsButton.addEventListener("click", function () {
-
+        if (!validateExperienceScreen()) return;
         collectExperienceData();
-
         showScreen("certifications");
-
     });
 }
-
-
-if (backToSkillsButton) {
-
-    backToSkillsButton.addEventListener("click", function () {
-
-        showScreen("skills");
-
-    });
-}
+if (backToSkillsButton) backToSkillsButton.addEventListener("click", () => showScreen("skills"));
 
 
 /* =========================================================
@@ -1706,7 +2017,7 @@ const certificationNoButton = getElement("certificationNo");
 const noCertificationMessage =
     getElement("noCertificationMessage");
 
-const generateResumeButton = getElement("generateResume");
+const continueFromCertificationButton = getElement("continueFromCertification");
 
 const addCertificationButton =
     getElement("addCertification");
@@ -1768,7 +2079,7 @@ function setCertificationChoice(choice) {
 
         hideElement(noCertificationMessage);
 
-        showElement(generateResumeButton, "inline-block");
+        showElement(continueFromCertificationButton, "inline-block");
 
     } else if (choice === "no") {
 
@@ -1776,9 +2087,15 @@ function setCertificationChoice(choice) {
 
         showElement(noCertificationMessage, "block");
 
-        showElement(generateResumeButton, "inline-block");
+        showElement(continueFromCertificationButton, "inline-block");
 
         resumeData.certifications = [];
+        if (additionalCertificationContainer) additionalCertificationContainer.replaceChildren();
+        ["certificateName", "issuingOrganization", "certificateYear"].forEach(id => setValue(id, ""));
+        const firstFile = getElement("certificateFile");
+        if (firstFile) { firstFile.value = ""; delete firstFile.dataset.fileKey; delete firstFile.dataset.fileName; }
+        const firstFileLabel = certificationFields?.querySelector(".certificate-file-name");
+        if (firstFileLabel) firstFileLabel.textContent = "No file selected";
 
     }
 
@@ -1856,8 +2173,9 @@ function createCertificationEntry(data = {}) {
         const label = createElement(
             "label",
             "",
-            labelText
+            labelText.replace(" *", "") + " "
         );
+        if (labelText.includes("*")) label.appendChild(createElement("span", "required-star", "*"));
 
         const input = createElement(
             "input",
@@ -1875,19 +2193,19 @@ function createCertificationEntry(data = {}) {
 
 
     const nameGroup = createField(
-        "Certificate Name",
+        "Certificate Name *",
         "cert-name",
         "Example: Responsive Web Design"
     );
 
     const organizationGroup = createField(
-        "Issuing Organization",
+        "Issuing Organization *",
         "cert-organization",
         "Example: freeCodeCamp"
     );
 
     const yearGroup = createField(
-        "Year",
+        "Year *",
         "cert-year",
         "2026"
     );
@@ -2228,10 +2546,11 @@ if (backToCertificationFromPortfolio) {
    16. CERTIFICATION → PORTFOLIO
 ========================================================= */
 
-if (generateResumeButton) {
+if (continueFromCertificationButton) {
 
-    generateResumeButton.addEventListener("click", function () {
+    continueFromCertificationButton.addEventListener("click", function () {
 
+        if (!validateCertificationScreen()) return;
         collectCertificationData();
 
         if (!resumeData.certificationChoice) {
@@ -2281,9 +2600,11 @@ if (generateResumeFromPortfolio) {
         "click",
         async function () {
 
+            if (!validatePortfolioScreen()) return;
             collectAllFormData();
 
             saveState();
+            saveCompletedResume();
 
             showScreen("ready");
 
@@ -2431,7 +2752,7 @@ async function renderPersonalPreview() {
 
     const contact = [
         resumeData.email,
-        resumeData.phone,
+        [resumeData.countryCode, resumeData.phone].filter(Boolean).join(" "),
         resumeData.location
     ].filter(Boolean);
 
@@ -2527,6 +2848,8 @@ function renderEducationPreview() {
 
             qualification = education.otherEducation;
 
+        } else if (education.educationType === "PhD" && education.phdName) {
+            qualification += " — " + education.phdName;
         } else if (
             education.degreeCustom
         ) {
@@ -2567,6 +2890,9 @@ function renderEducationPreview() {
         }
 
 
+        if (education.phdInstitute) {
+            item.appendChild(createElement("p", "resume-item-detail", education.phdInstitute));
+        }
         if (education.schoolUniversity) {
 
             item.appendChild(
@@ -2579,16 +2905,6 @@ function renderEducationPreview() {
         }
 
 
-        if (education.stream) {
-
-            item.appendChild(
-                createElement(
-                    "p",
-                    "resume-item-description",
-                    "Stream: " + education.stream
-                )
-            );
-        }
 
 
         if (education.percentageGpa) {
@@ -2603,9 +2919,10 @@ function renderEducationPreview() {
         }
 
 
+        const completion = education.educationType === "PhD" ? education.phdYear : education.completionYear;
         const yearText = education.stillStudying
-            ? "Currently studying"
-            : education.completionYear;
+            ? "Currently studying" + (completion ? " · Expected completion: " + completion : "")
+            : completion;
 
         if (yearText) {
 
@@ -2745,94 +3062,28 @@ function renderExperiencePreview() {
 
     clearChildren(container);
 
-    const experience = resumeData.experience;
-
-    if (!experience.hasExperience) {
-
-        container.textContent =
-            "No professional experience yet.";
-
+    const experiences = Array.isArray(resumeData.experiences) ? [...resumeData.experiences] : [];
+    if (resumeData.experienceChoice === "no" || resumeData.experience?.hasExperience === false) {
+        container.textContent = "No professional experience yet.";
         return;
     }
-
-
-    const hasData = [
-        experience.role,
-        experience.organization,
-        experience.description,
-        experience.startYear,
-        experience.endYear
-    ].some(Boolean);
-
-
-    if (!hasData) {
-
-        container.textContent =
-            "No experience details added.";
-
+    if (!experiences.length) {
+        const legacy = resumeData.experience || {};
+        if (legacy.role || legacy.organization || legacy.description || legacy.startYear || legacy.endYear) experiences.push(legacy);
+    }
+    if (!experiences.length) {
+        container.textContent = "No experience details added.";
         return;
     }
-
-
-    const item = createElement(
-        "div",
-        "resume-item"
-    );
-
-
-    if (experience.role) {
-
-        item.appendChild(
-            createElement(
-                "h4",
-                "resume-item-title",
-                experience.role
-            )
-        );
-    }
-
-
-    if (experience.organization) {
-
-        item.appendChild(
-            createElement(
-                "p",
-                "resume-item-description",
-                experience.organization
-            )
-        );
-    }
-
-
-    const dates = [
-        experience.startYear,
-        experience.endYear
-    ].filter(Boolean).join(" – ");
-
-    if (dates) {
-
-        item.appendChild(
-            createElement(
-                "p",
-                "resume-item-description",
-                dates
-            )
-        );
-    }
-
-
-    if (experience.description) {
-
-        item.appendChild(
-            createElement(
-                "p",
-                "resume-item-description",
-                experience.description
-            )
-        );
-    }
-
-    container.appendChild(item);
+    experiences.forEach(experience => {
+        const item = createElement("div", "resume-item");
+        if (experience.role) item.appendChild(createElement("h4", "resume-item-title", experience.role));
+        if (experience.organization) item.appendChild(createElement("p", "resume-item-description", experience.organization));
+        const dates = [experience.startYear, experience.endYear].filter(Boolean).join(" – ");
+        if (dates) item.appendChild(createElement("p", "resume-item-description", dates));
+        if (experience.description) item.appendChild(createElement("p", "resume-item-description", experience.description));
+        container.appendChild(item);
+    });
 }
 
 
@@ -3625,26 +3876,15 @@ function restoreBasicFields() {
     updateSummaryCount();
 
 
-    const experience = resumeData.experience;
-
-    setValue("experienceRole", experience.role);
-
-    setValue("organization", experience.organization);
-
-    setValue("experienceDescription", experience.description);
-
-    setValue("startYear", experience.startYear);
-
-    setValue("endYear", experience.endYear);
-
-
-    if (noExperienceCheckbox) {
-
-        noExperienceCheckbox.checked =
-            !experience.hasExperience;
+    const experienceChoice = resumeData.experienceChoice ||
+        (resumeData.experience?.hasExperience === false ? "no" : "");
+    if (experienceChoice) {
+        setExperienceChoice(experienceChoice);
+        if (experienceChoice === "yes" && Array.isArray(resumeData.experiences) && resumeData.experiences.length) {
+            experienceEntries.replaceChildren();
+            resumeData.experiences.forEach(item => experienceEntries.appendChild(createExperienceEntry(item)));
+        }
     }
-
-    updateExperienceState();
 
 
     setValue(
@@ -3709,9 +3949,7 @@ function restoreApplication() {
     } else {
 
         hideElement(certificationFields);
-
-        hideElement(generateResumeButton);
-
+        hideElement(continueFromCertificationButton);
         hideElement(noCertificationMessage);
     }
 
@@ -3727,13 +3965,14 @@ function restoreApplication() {
 ========================================================= */
 
 document.addEventListener("input", function (event) {
-
-    if (
-        event.target.matches(
-            "input:not([type='file']), textarea"
-        )
-    ) {
-
+    if (event.target.matches("input:not([type='file']), textarea") && event.target.closest("#personalScreen, #summaryScreen, #educationScreen, #skillsScreen, #experienceScreen, #certificationScreen, #portfolioScreen")) {
+        if (String(event.target.value || "").trim()) markDraftAsStarted();
+        const group = event.target.closest(".form-group") || event.target.parentElement;
+        if (event.target.value.trim()) {
+            event.target.classList.remove("field-invalid");
+            event.target.removeAttribute("aria-invalid");
+            group?.querySelectorAll(":scope > .field-error").forEach(node => node.remove());
+        }
         saveState();
     }
 });
@@ -3742,11 +3981,10 @@ document.addEventListener("input", function (event) {
 document.addEventListener("change", function (event) {
 
     if (
-        event.target.matches(
-            "select, input[type='checkbox']"
-        )
+        event.target.matches("select, input[type='checkbox']") &&
+        event.target.closest("#personalScreen, #summaryScreen, #educationScreen, #skillsScreen, #experienceScreen, #certificationScreen, #portfolioScreen")
     ) {
-
+        if (event.target.value || event.target.checked) markDraftAsStarted();
         saveState();
     }
 });
@@ -3856,6 +4094,123 @@ function updateCompletionMeter() {
 createCompletionMeter();
 
 
+
+
+/* =========================================================
+   CAREER STUDIO DASHBOARD
+========================================================= */
+
+function updateCareerStudioDashboard() {
+    if (!getElement("dashboardScreen")) return;
+
+    const hasPersonal = Boolean(
+        resumeData.fullName || resumeData.role || resumeData.email || resumeData.phone
+    );
+    const personal = [
+        resumeData.fullName, resumeData.role, resumeData.email, resumeData.phone
+    ].filter(Boolean).length / 4 * 100;
+    const education = resumeData.education.length ? 100 : 0;
+    const skills = resumeData.skills.length ? 100 : 0;
+    const experience = (
+        resumeData.experienceChoice === "no" ||
+        resumeData.experiences?.length ||
+        resumeData.experience?.role ||
+        resumeData.experience?.organization
+    ) ? 100 : 0;
+    const overall = Math.round((personal + education + skills + experience) / 4);
+    const score = Math.round((personal * 0.25) + (education * 0.25) + (skills * 0.25) + (experience * 0.25));
+
+    const setText = (id, value) => {
+        const node = getElement(id);
+        if (node) node.textContent = value;
+    };
+    setText("careerScore", score);
+    setText("analyzerScore", score + "%");
+    setText("resumeCount", hasPersonal ? "1" : "0");
+    setText("draftStatus", hasPersonal ? "Saved draft →" : "Start building →");
+    setText("progressPersonal", Math.round(personal) + "%");
+    setText("progressEducation", Math.round(education) + "%");
+    setText("progressSkills", Math.round(skills) + "%");
+    setText("progressExperience", Math.round(experience) + "%");
+    setText("overallText", "Overall Completeness: " + overall + "%");
+
+    const fill = getElement("overallFill");
+    if (fill) fill.style.width = overall + "%";
+
+    const analyzerLabel = document.querySelector(".cs-analyzer-ring b");
+    if (analyzerLabel) analyzerLabel.textContent = hasPersonal ? "Profile progress" : "Not analyzed";
+
+    const scoreLabel = document.querySelector(".cs-score-card > b");
+    if (scoreLabel) scoreLabel.textContent = score >= 80 ? "🏆 Excellent!" : score >= 40 ? "✨ Good progress!" : "🏆 Getting started!";
+}
+
+function showDashboardNotice(message) {
+    const notice = getElement("csDashboardNotice");
+    if (!notice) return;
+    notice.textContent = message;
+    notice.classList.add("visible");
+    window.setTimeout(() => notice.classList.remove("visible"), 3500);
+}
+
+document.querySelectorAll("[data-template-pick]").forEach(button => {
+    button.addEventListener("click", () => {
+        updateTemplateSelection(button.dataset.templatePick);
+        showScreen("templates");
+    });
+});
+
+
+// Theme buttons are handled centrally by applyTheme() below so the sidebar,
+// dashboard cards, modal windows and theme label always stay synchronized.
+document.querySelectorAll("[data-theme]").forEach(button => {
+    button.addEventListener("click", event => {
+        event.preventDefault();
+        applyTheme(button.dataset.theme);
+    });
+});
+
+const careerSearch = getElement("careerSearch");
+careerSearch?.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    const query = careerSearch.value.trim().toLowerCase();
+    if (!query) return;
+    if (query.includes("resume") || query.includes("template")) showScreen("templates");
+    else if (query.includes("portfolio")) showScreen("portfolio");
+    else if (query.includes("project")) showScreen("skills");
+    else if (query.includes("analy")) getElement("csAnalyzerPanel")?.scrollIntoView({ behavior: "smooth" });
+    else showDashboardNotice("No matching Career Studio section found for: " + careerSearch.value);
+});
+
+
+/* =========================================================
+   CAREER STUDIO NAVIGATION SUPPORT
+========================================================= */
+
+function createDashboardReturnButton() {
+    if (getElement("dashboardReturnButton")) return;
+
+    const button = createElement("button", "cs-dashboard-return", "← Back to Career Studio");
+    button.id = "dashboardReturnButton";
+    button.type = "button";
+    button.hidden = true;
+    button.addEventListener("click", () => showScreen("dashboard"));
+    document.body.appendChild(button);
+}
+
+createDashboardReturnButton();
+
+getElement("careerNotifications")?.addEventListener("click", () => {
+    showDashboardNotice("You're all caught up. New career updates will appear here.");
+});
+
+document.querySelector(".cs-bell")?.addEventListener("click", () => {
+    showDashboardNotice("You're all caught up. New career updates will appear here.");
+});
+
+document.querySelector(".cs-profile")?.addEventListener("click", () => {
+    showDashboardNotice("Profile settings will be available here. Use the theme selector to customize your workspace for now.");
+});
+
 /* =========================================================
    42. INITIALIZE APPLICATION
 ========================================================= */
@@ -3863,16 +4218,17 @@ createCompletionMeter();
 
 async function initializeResumeStudio() {
 
-    // CLEAR PREVIOUS RESUME DATA ON EVERY PAGE LOAD
-    localStorage.removeItem(STORAGE_KEY);
+    applyRequiredStars();
 
-    // Start with completely fresh resume data
+    // Restore the user's saved draft instead of deleting it on every load.
+    // Uploaded files remain in IndexedDB and are restored by restoreUploadInformation().
     resumeData = structuredClone(defaultResumeData);
+    loadSavedState();
 
-    selectedTemplate = "ivory-elegance";
-
-    // Initialize the application with empty fields
+    // Restore saved form values and uploaded-file labels.
     restoreApplication();
+    if (getElement("countryCode") && resumeData.countryCode) getElement("countryCode").value = resumeData.countryCode;
+    if (getElement("dateOfBirth") && resumeData.dateOfBirth) getElement("dateOfBirth").value = resumeData.dateOfBirth;
 
     updateTemplateSelection(selectedTemplate);
 
@@ -3883,11 +4239,283 @@ async function initializeResumeStudio() {
     createPreviewBackButton();
 
     updateCompletionMeter();
+    updateCareerStudioDashboard();
 
-    showScreen("welcome");
+    showScreen("dashboard");
 
-    console.log("Resume Studio initialized with fresh data.");
+    console.log("Career Studio initialized.");
 }
 
 initializeResumeStudio();
 
+
+
+/* =========================================================
+   CAREER STUDIO REQUESTED DASHBOARD MODULES
+========================================================= */
+const CS_RESUMES_KEY = "careerStudioSavedResumes_v1";
+const CS_PROFILE_KEY = "careerStudioProfile_v1";
+const CS_THEME_KEY = "careerStudioTheme_v1";
+const csModalLayer = getElement("csModalLayer");
+const csModalTitle = getElement("csModalTitle");
+const csModalContent = getElement("csModalContent");
+
+function csOpenModal(title, html) {
+    if (!csModalLayer) return;
+    csModalTitle.textContent = title;
+    csModalContent.innerHTML = html;
+    csModalLayer.hidden = false;
+    document.body.classList.add("cs-modal-open");
+}
+function csCloseModal() {
+    if (csModalLayer) csModalLayer.hidden = true;
+    document.body.classList.remove("cs-modal-open");
+}
+getElement("csModalClose")?.addEventListener("click", csCloseModal);
+csModalLayer?.addEventListener("click", e => { if (e.target === csModalLayer) csCloseModal(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") csCloseModal(); });
+
+function getSavedResumes() {
+    try { return JSON.parse(localStorage.getItem(CS_RESUMES_KEY) || "[]"); }
+    catch { return []; }
+}
+function saveCompletedResume() {
+    const all = getSavedResumes();
+    const record = {
+        id: makeId(),
+        name: resumeData.fullName || "Untitled Resume",
+        role: resumeData.role || "Professional Resume",
+        template: selectedTemplate,
+        createdAt: new Date().toISOString(),
+        data: structuredClone(resumeData)
+    };
+    all.unshift(record);
+    localStorage.setItem(CS_RESUMES_KEY, JSON.stringify(all.slice(0, 50)));
+    updateCareerStudioDashboard();
+}
+function openMyResumes() {
+    const resumes = getSavedResumes();
+    const rows = resumes.length ? resumes.map(r => `
+      <article class="cs-list-row">
+        <div><strong>${escapeHTML(r.name)}</strong><small>${escapeHTML(r.role)} · ${escapeHTML(TEMPLATE_LABELS[r.template] || r.template)} · ${new Date(r.createdAt).toLocaleDateString()}</small></div>
+        <button type="button" data-open-saved="${r.id}">Open</button>
+      </article>`).join("") : `<div class="cs-empty-state"><span>▤</span><h3>No resumes created</h3><p>Your completed resumes will appear here.</p><button type="button" data-create-resume>＋ Create Now</button></div>`;
+    csOpenModal("My Resumes", `<p class="cs-modal-subtitle">${resumes.length} resume${resumes.length===1?"":"s"} created</p>${rows}`);
+}
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+function openDraftManager() {
+    const hasDraft = localStorage.getItem(ACTIVE_DRAFT_KEY) === "1" && hasMeaningfulDraft(resumeData);
+    csOpenModal("Current Draft", hasDraft ? `
+      <div class="cs-empty-state"><span>📝</span><h3>Your draft is saved</h3><p>Continue where you left off, or remove this draft.</p>
+      <div class="cs-modal-actions"><button type="button" data-continue-draft>Continue Draft</button><button type="button" class="cs-danger" data-remove-draft>Remove Draft</button></div></div>` :
+      `<div class="cs-empty-state"><h3>No current draft</h3><p>Start creating a resume to see your draft here.</p><button type="button" data-create-resume>Create Now</button></div>`);
+}
+const templateCatalog = [
+ ["ivory-elegance","Ivory Elegance","Serif · Editorial"],["royal-navy","Royal Navy","Classic · Corporate"],
+ ["soft-beige","Soft Beige","Minimal · Warm"],["sage-modern","Sage Modern","Modern · Clean"],
+ ["burgundy-prestige","Burgundy Prestige","Elegant · Serif"],["violet-prestige","Violet Prestige","Creative · Refined"],
+ ["olive-classic","Olive Classic","Traditional · Calm"],["rose-minimal","Rose Minimal","Minimal · Soft"],
+ ["forest-executive","Forest Executive","Executive · Structured"],["monochrome-elite","Monochrome Elite","Modern · Monochrome"],
+ ["ivory-elegance","Editorial Ivory","Editorial · Serif"],["royal-navy","Executive Navy","Executive · Sans"],
+ ["soft-beige","Warm Minimal","Minimal · Rounded"],["sage-modern","Nordic Sage","Nordic · Clean"],
+ ["burgundy-prestige","Prestige","Formal · Serif"],["violet-prestige","Modern Violet","Modern · Geometric"],
+ ["olive-classic","Olive Editorial","Editorial · Classic"],["rose-minimal","Blush Minimal","Minimal · Rounded"],
+ ["forest-executive","Evergreen","Corporate · Serif"],["monochrome-elite","Mono Grid","Grid · Modern"],
+ ["royal-navy","Corporate Blue","Corporate · Compact"],["ivory-elegance","Classic Column","Two-column · Serif"],
+ ["sage-modern","Fresh Graduate","Graduate · Modern"],["soft-beige","Studio Clean","Clean · Sans"],
+ ["burgundy-prestige","Heritage","Traditional · Serif"],["violet-prestige","Creative Profile","Creative · Sidebar"],
+ ["forest-executive","Leadership","Executive · Two-column"],["rose-minimal","Soft Accent","Minimal · Accent"],
+ ["monochrome-elite","ATS Focus","ATS · Single-column"],["olive-classic","Academic","Academic · Structured"]
+];
+function openTemplateStudio() {
+    const cards = templateCatalog.map((t,i)=>`<article class="cs-template-option">
+      <div class="cs-template-swatch swatch-${t[0]}"><b>${escapeHTML(t[1])}</b><span>YOUR NAME</span><i></i><i></i><i></i></div>
+      <strong>${escapeHTML(t[1])}</strong><small>${escapeHTML(t[2])}</small>
+      <button type="button" data-view-template="${i}">View Template</button>
+    </article>`).join("");
+    csOpenModal("Template Studio", `<p class="cs-modal-subtitle">Explore 30 professional designs. Select a design to use its matching resume layout.</p><div class="cs-template-catalog">${cards}</div>`);
+}
+function showTemplateDetails(index) {
+    const t=templateCatalog[index]; if(!t) return;
+    csOpenModal("View Template", `<div class="cs-template-large swatch-${t[0]}"><h2>${escapeHTML(t[1])}</h2><p>YOUR NAME · ${escapeHTML(t[2])}</p><hr><h3>PROFILE</h3><p>Professional summary and career objective.</p><h3>EDUCATION & EXPERIENCE</h3><p>Structured sections with clear hierarchy.</p><h3>SKILLS</h3><p>Relevant skills and achievements.</p></div><p class="cs-modal-subtitle">This design uses the ${escapeHTML(TEMPLATE_LABELS[t[0]])} layout engine.</p><button type="button" data-use-template="${index}">Generate Resume Using This Template</button>`);
+}
+function openSettings() {
+    csOpenModal("Settings", `<div class="cs-settings-block"><h3>Workspace Theme</h3><p>Choose a colour combination for Career Studio.</p><div class="cs-settings-themes">
+    <button data-theme="navy">Navy Blue · Baby Blue · Silver</button><button data-theme="pastel">Baby Blue · Baby Pink · Rose Gold</button>
+    <button data-theme="lavender">Deep Lavender · Pastel Lavender · Silver</button><button data-theme="gold">Dark Yellow · Maroon · Silver</button>
+    <button data-theme="green">Dark Green · Silver</button><button data-theme="pink">Pink Shades · Rose Gold</button></div>
+    <h3>Profile</h3><button type="button" data-profile-open>Update Profile</button>
+    <h3>Subscription</h3><p>Subscription and premium controls are reserved for a future release.</p></div>`);
+}
+function openProfile() {
+    const saved=JSON.parse(localStorage.getItem(CS_PROFILE_KEY)||"{}");
+    csOpenModal("Login / Profile", `<form id="csProfileForm" class="cs-profile-form">
+      <label>Name<input name="name" required value="${escapeHTML(saved.name||"")}" minlength="2"></label>
+      <label>Email<input name="email" type="email" required value="${escapeHTML(saved.email||"")}"></label>
+      <label>Date of Birth<input name="dob" type="date" required value="${escapeHTML(saved.dob||"")}"></label>
+      <label>Role<input name="role" required value="${escapeHTML(saved.role||"")}" minlength="2"></label>
+      <button type="submit">Save Profile</button></form>`);
+    getElement("csProfileForm")?.addEventListener("submit", e=>{
+      e.preventDefault(); const f=e.currentTarget;
+      if(!f.reportValidity()) return;
+      const data=Object.fromEntries(new FormData(f).entries());
+      if(new Date(data.dob)>=new Date(new Date().toDateString())) { f.elements.dob.setCustomValidity("Date of birth must be in the past."); f.reportValidity(); return; }
+      localStorage.setItem(CS_PROFILE_KEY,JSON.stringify(data)); csCloseModal(); showDashboardNotice("Profile details saved on this device.");
+    });
+}
+function applyTheme(theme) {
+    const themes = {
+      navy: { accent:"#79bdf3", deep:"#0b2854", surface:"#eaf4ff", soft:"#d5e7fa", ink:"#10264a", border:"#c9ddf5", label:"Navy Blue & Baby Blue (Silver)" },
+      sky: { accent:"#55b7f1", deep:"#123d70", surface:"#edf8ff", soft:"#cfeaff", ink:"#123456", border:"#b9dcf5", label:"Sky Blue & Cloud White (Silver)" },
+      lavender: { accent:"#b5a0ed", deep:"#514078", surface:"#f5f2fc", soft:"#ded4f7", ink:"#35294f", border:"#d7c9ef", label:"Deep Lavender & Pastel Lavender (Silver)" },
+      gold: { accent:"#d8b75d", deep:"#632b3a", surface:"#f8f6ef", soft:"#ead9b4", ink:"#49323a", border:"#e5d4b0", label:"Dark Yellow & Maroon (Silver)" },
+      sage: { accent:"#93b89b", deep:"#203d31", surface:"#f1f6f1", soft:"#d7e5da", ink:"#263e32", border:"#cbdccf", label:"Sage Green & Silver" },
+      rose: { accent:"#e5a4bd", deep:"#8a4963", surface:"#fff5f8", soft:"#f2d3df", ink:"#573344", border:"#edcbd9", label:"Pink Shades & Rose Gold" },
+      pastel: { accent:"#8fcdf4", deep:"#e9a9c2", surface:"#f4f8fc", soft:"#f7dce8", ink:"#54384a", border:"#f0cddd", label:"Baby Blue & Baby Pink (Rose Gold)" },
+      green: { accent:"#8db39b", deep:"#173f32", surface:"#f1f6f1", soft:"#d7e5da", ink:"#263e32", border:"#cbdccf", label:"Dark Green & Silver" },
+      pink: { accent:"#e5a4bd", deep:"#8a4963", surface:"#fff5f8", soft:"#f2d3df", ink:"#573344", border:"#edcbd9", label:"Pink Shades & Rose Gold" }
+    };
+    const aliases = { pastel:"sky", green:"sage", pink:"rose" };
+    const key = aliases[theme] || theme;
+    const c = themes[theme] || themes[key] || themes.navy;
+    const root = document.documentElement;
+    root.style.setProperty("--cs-accent", c.accent);
+    root.style.setProperty("--cs-deep", c.deep);
+    root.style.setProperty("--cs-surface", c.surface);
+    root.style.setProperty("--cs-soft", c.soft);
+    root.style.setProperty("--cs-ink", c.ink);
+    root.style.setProperty("--cs-line", c.border);
+    root.style.setProperty("--cs-card", "color-mix(in srgb, " + c.surface + " 88%, white)");
+    document.body.dataset.csTheme = key;
+    localStorage.setItem(CS_THEME_KEY, key);
+
+    document.querySelectorAll("[data-theme]").forEach(button => {
+        const buttonKey = aliases[button.dataset.theme] || button.dataset.theme;
+        button.classList.toggle("selected", buttonKey === key);
+        button.setAttribute("aria-pressed", buttonKey === key ? "true" : "false");
+    });
+    const current = document.querySelector(".cs-theme-current");
+    if (current) current.textContent = c.label + " ✓";
+}
+function showPortfolioPlaceholder() {
+    csOpenModal("My Portfolio", `<div class="cs-empty-state"><span>▣</span><h3>Your portfolio will appear here</h3><p>Your portfolio files and work samples will be displayed in this space in a future update.</p></div>`);
+}
+function updateJourneyMetrics() {
+    const fields=[["progressPersonal",["fullName","role","email","phone","location","dateOfBirth"]],["progressEducation",["education"]],["progressSkills",["skills"]],["progressExperience",["experienceChoice"]]];
+    const values=fields.map(([id,keys])=>{
+      let n=0; keys.forEach(k=>{const v=resumeData[k]; if(Array.isArray(v)?v.length>0:!!String(v||"").trim()) n++;});
+      const pct=Math.round(n/keys.length*100); const el=getElement(id); if(el)el.textContent=pct+"%"; return pct;
+    });
+    const overall=Math.round(values.reduce((a,b)=>a+b,0)/values.length);
+    const fill=getElement("overallFill"); if(fill)fill.style.width=overall+"%";
+    const label=getElement("overallText"); if(label)label.textContent="Overall Completeness: "+overall+"%";
+    const score=getElement("careerScore"); if(score)score.textContent=overall;
+    const count=getElement("resumeCount"); if(count)count.textContent=getSavedResumes().length;
+}
+document.querySelectorAll(".cs-nav button, .cs-quick-card, .cs-hero-cta, .cs-panel-heading button").forEach(btn=>{
+    btn.addEventListener("click",e=>{
+      const label=btn.textContent.toLowerCase();
+      if(btn.dataset.goScreen==="templates" && (label.includes("my resumes")||label.includes("view all"))) { e.preventDefault(); openMyResumes(); }
+      else if(btn.dataset.goScreen==="portfolio") { e.preventDefault(); showPortfolioPlaceholder(); }
+      else if(btn.dataset.goScreen==="skills" && label.includes("project")) { e.preventDefault(); csOpenModal("My Projects",`<div class="cs-empty-state"><h3>My Projects</h3><p>Project management will be added in a future update.</p></div>`); }
+      else if(btn.textContent.toLowerCase().includes("template studio") || btn.textContent.toLowerCase().includes("explore all")) { e.preventDefault(); openTemplateStudio(); }
+    });
+});
+document.querySelectorAll(".cs-resume-thumb").forEach(btn=>{
+    btn.addEventListener("click",e=>{e.preventDefault(); if(btn.textContent.includes("Current Draft")) openDraftManager(); else openTemplateStudio();});
+});
+document.querySelectorAll(".cs-profile").forEach(btn=>btn.addEventListener("click",e=>{e.preventDefault();openProfile();}));
+document.querySelectorAll('[data-dashboard-action="settings"]').forEach(btn=>btn.addEventListener("click",e=>{e.preventDefault();openSettings();}));
+document.querySelectorAll('[data-dashboard-action="journey"]').forEach(btn=>btn.addEventListener("click",e=>{e.preventDefault();getElement("csJourneyPanel")?.scrollIntoView({behavior:"smooth"});}));
+document.querySelectorAll('[data-dashboard-action="analyzer"]').forEach(btn=>btn.addEventListener("click",e=>{e.preventDefault();csOpenModal("Resume Analyzer",`<div class="cs-empty-state"><h3>Resume analysis</h3><p>Complete your resume to unlock a full content and ATS review. Your current profile completeness is ${getElement("overallText")?.textContent||"0%"}.</p></div>`);}));
+document.querySelectorAll('[data-dashboard-action="premium"]').forEach(btn=>btn.addEventListener("click",e=>{e.preventDefault();csOpenModal("Career Studio Premium",`<div class="cs-empty-state"><h3>Premium is coming soon</h3><p>Subscription features are reserved for a future release.</p></div>`);}));
+csModalContent?.addEventListener("click",e=>{
+    const b=e.target.closest("button"); if(!b)return;
+    if(b.hasAttribute("data-create-resume")){csCloseModal();showScreen("templates");return;}
+    if(b.hasAttribute("data-continue-draft")){csCloseModal();showScreen("personal");return;}
+    if(b.hasAttribute("data-remove-draft")){
+      if(confirm("Remove the current draft? This cannot be undone.")){clearCurrentDraft();window.location.reload();}
+      return;
+    }
+    if(b.dataset.openSaved){
+      const record=getSavedResumes().find(r=>r.id===b.dataset.openSaved); if(!record)return;
+      resumeData=structuredClone(record.data); selectedTemplate=record.template; saveState(); restoreApplication(); csCloseModal();
+      Promise.resolve(renderResume()).then(()=>showScreen("preview")).catch(err=>{console.error(err);showScreen("ready");});
+      return;
+    }
+    if(b.dataset.viewTemplate!==undefined){showTemplateDetails(Number(b.dataset.viewTemplate));return;}
+    if(b.dataset.useTemplate!==undefined){
+      const t=templateCatalog[Number(b.dataset.useTemplate)]; if(!t)return;
+      updateTemplateSelection(t[0]); csCloseModal(); showScreen("templates"); return;
+    }
+    if(b.hasAttribute("data-profile-open")){openProfile();return;}
+});
+function initializeCountryCodes() {
+    const select=getElement("countryCode"), search=getElement("countrySearch"); if(!select)return;
+    const countries=[
+      ["India","+91",10],["United States","+1",10],["Canada","+1",10],["United Kingdom","+44",10],["Australia","+61",9],
+      ["New Zealand","+64",9],["United Arab Emirates","+971",9],["Saudi Arabia","+966",9],["Pakistan","+92",10],
+      ["Bangladesh","+880",10],["Sri Lanka","+94",9],["Nepal","+977",10],["Singapore","+65",8],["Malaysia","+60",9],
+      ["Germany","+49",10],["France","+33",9],["Italy","+39",10],["Spain","+34",9],["Netherlands","+31",9],
+      ["Switzerland","+41",9],["Ireland","+353",9],["South Africa","+27",9],["Nigeria","+234",10],["Kenya","+254",9],
+      ["Japan","+81",10],["China","+86",11],["South Korea","+82",10],["Brazil","+55",11],["Mexico","+52",10],
+      ["Argentina","+54",10],["Turkey","+90",10],["Russia","+7",10],["Indonesia","+62",10],["Philippines","+63",10],
+      ["Thailand","+66",9],["Vietnam","+84",9],["Qatar","+974",8],["Kuwait","+965",8],["Oman","+968",8],
+      ["Bahrain","+973",8],["Egypt","+20",10],["Ghana","+233",9],["Uganda","+256",9],["Tanzania","+255",9],
+      ["Norway","+47",8],["Sweden","+46",9],["Denmark","+45",8],["Finland","+358",9],["Portugal","+351",9]
+    ];
+    function render(filter=""){
+      select.replaceChildren();
+      countries.filter(c=>c[0].toLowerCase().includes(filter.toLowerCase())||c[1].includes(filter)).forEach(c=>{
+        const o=document.createElement("option");o.value=c[1];o.textContent=`${c[0]} (${c[1]})`;o.dataset.length=c[2];select.append(o);
+      });
+      if([...select.options].some(o=>o.value==="+91"))select.value="+91";
+    }
+    render(); search?.addEventListener("input",()=>render(search.value));
+    select.addEventListener("change",()=>{const len=select.selectedOptions[0]?.dataset.length;getElement("phone").maxLength=Number(len)||15;getElement("phone").placeholder=len?`Enter ${len} digits`:"Enter phone number";getElement("phoneValidationHint").textContent=len?`Enter exactly ${len} digits for ${select.selectedOptions[0].textContent}.`:"Enter a valid phone number.";});
+    select.dispatchEvent(new Event("change"));
+    getElement("phone")?.addEventListener("input",e=>{e.target.value=e.target.value.replace(/\D/g,"");});
+}
+initializeCountryCodes();
+if(getElement("dateOfBirth"))getElement("dateOfBirth").max=new Date().toISOString().split("T")[0];
+const storedTheme=localStorage.getItem(CS_THEME_KEY); applyTheme(storedTheme || "navy");
+updateJourneyMetrics();
+
+
+/* Final dashboard routing and persistent dashboard metrics */
+function updateCareerStudioDashboard() {
+    const total = getSavedResumes().length;
+    const count = getElement("resumeCount"); if (count) count.textContent = total;
+    const hasDraft = localStorage.getItem(ACTIVE_DRAFT_KEY) === "1" && hasMeaningfulDraft(resumeData);
+    const draft = getElement("draftStatus"); if (draft) draft.textContent = hasDraft ? "Continue draft →" : "Start building →";
+    const draftCard = document.querySelector(".cs-resume-thumb");
+    const draftTitle = draftCard?.querySelector("strong");
+    if (draftTitle) draftTitle.textContent = hasDraft ? "Current Draft" : "No Draft Yet";
+    updateJourneyMetrics();
+}
+document.addEventListener("click", function(e) {
+    const button=e.target.closest("button"); if(!button)return;
+    if(button.hasAttribute("data-theme")) {
+      e.preventDefault(); e.stopImmediatePropagation(); applyTheme(button.dataset.theme); return;
+    }
+    if(button.closest("#dashboardScreen")) {
+      const label=button.textContent.toLowerCase();
+      if(button.matches(".cs-profile")) { e.preventDefault();e.stopImmediatePropagation();openProfile();return; }
+      if(button.matches(".cs-bell")) { e.preventDefault();e.stopImmediatePropagation();showDashboardNotice("You're all caught up. New career updates will appear here.");return; }
+      if(button.dataset.dashboardAction==="settings") {e.preventDefault();e.stopImmediatePropagation();openSettings();return;}
+      if(button.dataset.dashboardAction==="analyzer") {e.preventDefault();e.stopImmediatePropagation();csOpenModal("Resume Analyzer",`<div class="cs-empty-state"><h3>Resume analysis</h3><p>Profile completeness is ${getElement("overallText")?.textContent||"0%"}. Full ATS analysis is a future module.</p></div>`);return;}
+      if(button.dataset.dashboardAction==="journey") {e.preventDefault();e.stopImmediatePropagation();getElement("csJourneyPanel")?.scrollIntoView({behavior:"smooth"});return;}
+      if(button.dataset.dashboardAction==="premium") {e.preventDefault();e.stopImmediatePropagation();csOpenModal("Premium",`<div class="cs-empty-state"><h3>Premium is coming soon</h3><p>Subscription options are reserved for a future release.</p></div>`);return;}
+      if(button.dataset.goScreen==="portfolio") {e.preventDefault();e.stopImmediatePropagation();showPortfolioPlaceholder();return;}
+      if(button.dataset.goScreen==="skills" || label.includes("my projects")) {e.preventDefault();e.stopImmediatePropagation();csOpenModal("My Projects",`<div class="cs-empty-state"><h3>Coming in a future update</h3><p>Project management is being reserved for a later release.</p></div>`);return;}
+      if(label.includes("my resumes") || label.includes("view all")) {e.preventDefault();e.stopImmediatePropagation();openMyResumes();return;}
+      if(label.includes("template studio") || label.includes("explore all") || button.dataset.templatePick) {e.preventDefault();e.stopImmediatePropagation();openTemplateStudio();return;}
+      if(label.includes("current draft")) {e.preventDefault();e.stopImmediatePropagation();openDraftManager();return;}
+      if(button.dataset.goScreen==="templates") {e.preventDefault();e.stopImmediatePropagation();showScreen("templates");return;}
+    }
+}, true);
+csModalContent?.addEventListener("click", e=>{
+    const b=e.target.closest("[data-theme]"); if(b){applyTheme(b.dataset.theme);return;}
+});

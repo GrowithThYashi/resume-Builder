@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Resume Builder</title>
+    <title>Career Studio — Your Career. Your Style.</title>
 
     <link rel="stylesheet" href="resume.css">
 </head>
@@ -13,6 +13,109 @@
 <body>
 
     <main>
+
+        <!-- CAREER STUDIO DASHBOARD -->
+        <section id="dashboardScreen" class="career-dashboard">
+            <aside class="cs-sidebar">
+                <div class="cs-brand">
+                    <img class="cs-brand-logo" src="career-studio-logo-mark.webp" alt="">
+                    <div><strong>Career<br>Studio</strong><small>Your Career. Your Style.</small></div>
+                </div>
+                <nav class="cs-nav" aria-label="Main navigation">
+                    <button class="active" data-go-screen="dashboard"><span>⌂</span>Dashboard</button>
+                    <button data-go-screen="templates"><span>▤</span>My Resumes</button>
+                    <button data-go-screen="portfolio"><span>▣</span>My Portfolio</button>
+                    <button data-dashboard-action="analyzer"><span>♙</span>Resume Analyzer</button>
+                    <button data-go-screen="templates"><span>▧</span>Template Studio</button>
+                    <button data-go-screen="skills"><span>▣</span>My Projects</button>
+                    <button data-dashboard-action="journey"><span>✿</span>Achievements</button>
+                    <button data-dashboard-action="settings"><span>⚙</span>Settings</button>
+                </nav>
+                <div class="cs-premium">
+                    <div class="cs-crown">♛</div><strong>Go Premium</strong>
+                    <span>Unlock more features</span>
+                    <button type="button" data-dashboard-action="premium">Upgrade Now</button>
+                </div>
+                <div class="cs-theme">
+                    <div class="cs-theme-heading">Choose Theme <span>→</span></div>
+                    <div class="cs-swatches">
+                        <button aria-label="Navy and baby blue" class="selected" data-theme="navy"></button>
+                        <button aria-label="Sky blue" data-theme="sky"></button>
+                        <button aria-label="Lavender" data-theme="lavender"></button>
+                        <button aria-label="Gold" data-theme="gold"></button>
+                        <button aria-label="Sage" data-theme="sage"></button>
+                        <button aria-label="Rose" data-theme="rose"></button>
+                    </div>
+                    <div class="cs-theme-current">Navy Blue &amp; Baby Blue<br>(Silver)⌄</div>
+                </div>
+            </aside>
+
+            <div class="cs-main">
+                <header class="cs-topbar">
+                    <label class="cs-search"><span>⌕</span><input id="careerSearch" type="search" placeholder="Search anything..."></label>
+                    <div class="cs-top-actions"><button class="cs-bell" aria-label="Notifications">♧<i></i></button><button class="cs-profile" aria-label="Profile menu"><img class="cs-avatar" src="career-studio-logo-mark.webp" alt="Profile"><span>⌄</span></button></div>
+                </header>
+
+                <div class="cs-hero-row">
+                    <div class="cs-hero-banner">
+                        <img src="career-studio-hero.webp" alt="Career Studio welcome banner">
+                        <div class="cs-hero-copy" aria-hidden="true"></div>
+                        <button class="cs-hero-cta" data-go-screen="templates">Create New Resume <span>→</span></button>
+                    </div>
+                    <article class="cs-score-card">
+                        <h3>Your Career Score <span>›</span></h3>
+                        <div class="cs-score-ring"><strong id="careerScore">0</strong><small>/100</small></div>
+                        <b>🏆 Getting started!</b><p>Build your profile to track your progress.</p>
+                    </article>
+                </div>
+
+                <div class="cs-quick-grid">
+                    <button class="cs-quick-card" data-go-screen="templates"><span>▤</span><strong>My Resumes</strong><small><b id="resumeCount">0</b> saved →</small></button>
+                    <button class="cs-quick-card" data-go-screen="portfolio"><span>◎</span><strong>My Portfolio</strong><small>Showcase your work →</small></button>
+                    <button class="cs-quick-card" data-dashboard-action="analyzer"><span>▥</span><strong>Resume Analyzer</strong><small>Check your score →</small></button>
+                    <button class="cs-quick-card" data-go-screen="templates"><span>🎨</span><strong>Template Studio</strong><small>Explore templates →</small></button>
+                    <button class="cs-quick-card" data-go-screen="skills"><span>📁</span><strong>My Projects</strong><small>Manage projects →</small></button>
+                    <button class="cs-quick-card" data-dashboard-action="settings"><span>⚙</span><strong>Settings</strong><small>Customize workspace →</small></button>
+                </div>
+
+                <div class="cs-middle-grid">
+                    <section class="cs-panel cs-recent-panel">
+                        <div class="cs-panel-heading"><h2>▤ &nbsp;Your Recent Resumes</h2><button data-go-screen="templates">View All →</button></div>
+                        <div class="cs-resume-cards">
+                            <button class="cs-resume-thumb" data-go-screen="templates"><span class="cs-mini-resume"><img src="recent-resume-1.webp" alt="Classic navy resume preview"></span><strong>Current Draft</strong><small id="draftStatus">Start building →</small></button>
+                            <button class="cs-resume-thumb" data-go-screen="templates"><span class="cs-mini-resume"><img src="recent-resume-2.webp" alt="Ivory resume preview"></span><strong>Ivory Elegance</strong><small>Explore template →</small></button>
+                            <button class="cs-resume-thumb" data-go-screen="templates"><span class="cs-mini-resume"><img src="recent-resume-3.webp" alt="Purple resume preview"></span><strong>Violet Prestige</strong><small>Explore template →</small></button>
+                        </div>
+                    </section>
+                    <section class="cs-panel cs-popular-panel">
+                        <div class="cs-panel-heading"><h2>⭐ &nbsp;Popular Templates</h2><button data-go-screen="templates">Explore All →</button></div>
+                        <div class="cs-template-strip">
+                            <button data-template-pick="royal-navy"><span class="cs-template-preview"><img src="recent-resume-1.webp" alt="Royal Navy template"></span><b>Royal Navy</b></button>
+                            <button data-template-pick="soft-beige"><span class="cs-template-preview"><img src="recent-resume-2.webp" alt="Soft Beige template"></span><b>Soft Beige</b></button>
+                            <button data-template-pick="sage-modern"><span class="cs-template-preview"><img src="recent-resume-3.webp" alt="Sage Modern template"></span><b>Sage Modern</b></button>
+                            <button data-template-pick="rose-minimal"><span class="cs-template-preview"><img src="recent-resume-2.webp" alt="Rose Minimal template"></span><b>Rose Minimal</b></button>
+                            <button data-template-pick="forest-executive"><span class="cs-template-preview"><img src="recent-resume-1.webp" alt="Forest Executive template"></span><b>Forest Executive</b></button>
+                        </div>
+                        <div class="cs-dots">●　○　○　○</div>
+                    </section>
+                </div>
+
+                <div class="cs-bottom-grid">
+                    <section class="cs-panel cs-analyzer-panel" id="csAnalyzerPanel">
+                        <h2>▥ &nbsp;Resume Analyzer</h2><p>Check your resume quality &amp; ATS score</p>
+                        <div class="cs-analyzer-content"><div class="cs-analyzer-ring"><strong id="analyzerScore">0%</strong><b>Not analyzed</b></div><ul><li>✓ Complete Information</li><li>✓ ATS Friendly</li><li>✓ Good Structure</li><li>✓ Strong Content</li></ul></div>
+                        <button class="cs-dark-button" data-dashboard-action="analyzer">Run Full Analysis →</button>
+                    </section>
+                    <section class="cs-panel cs-journey-panel" id="csJourneyPanel">
+                        <h2>🚀 &nbsp;Your Career Journey</h2><p>Track your progress</p>
+                        <div class="cs-progress-items"><div><span id="progressPersonal">0%</span><small>Personal<br>Details</small></div><div><span id="progressEducation">0%</span><small>Education</small></div><div><span id="progressSkills">0%</span><small>Skills</small></div><div><span id="progressExperience">0%</span><small>Experience</small></div></div>
+                        <div class="cs-overall"><span><i id="overallFill"></i></span><b id="overallText">Overall Completeness: 0%</b></div>
+                    </section>
+                    <section class="cs-promo-panel"><img src="career-studio-promo.webp" alt="Build a stronger career with Career Studio"><button data-dashboard-action="premium">Explore Premium →</button></section>
+                </div>
+                <div class="cs-dashboard-note" id="csDashboardNotice" role="status"></div>
+            </div>
+        </section>
 
         <!-- ========================= -->
         <!-- SCREEN 1 : WELCOME -->
@@ -344,7 +447,7 @@
 
             <button type="button"
                 id="continueWithTemplate">
-                CONTINUE →
+                GENERATE RESUME USING THIS TEMPLATE →
             </button>
 
         </div>
@@ -471,17 +574,18 @@
                     <!-- Phone -->
 
                     <div class="form-group">
-
-                        <label for="phone">
-                            Phone
-                        </label>
-
-                        <input
-                            type="tel"
-                            id="phone"
-                            placeholder="Enter your phone number"
-                        >
-
+                        <label for="countrySearch">Country code</label>
+                        <input type="search" id="countrySearch" placeholder="Search country..." autocomplete="off">
+                        <select id="countryCode" aria-label="Country calling code"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="phone">Contact Number</label>
+                        <input type="tel" id="phone" inputmode="numeric" placeholder="Enter your phone number">
+                        <small id="phoneValidationHint">Choose your country code to see the required number length.</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="dateOfBirth">Date of Birth</label>
+                        <input type="date" id="dateOfBirth" required>
                     </div>
 
 
@@ -705,6 +809,7 @@
                             <option value="PG / Master's Degree">
                                 PG / Master's Degree
                             </option>
+                            <option value="PhD">PhD</option>
 
                             <option value="10th">
                                 10th
@@ -982,7 +1087,7 @@
 
                 <div class="form-group skill-group">
 
-    <label>Skill</label>
+    <label>Skill <span class="required-star">*</span></label>
     <input type="text" class="skill-input" placeholder="Example: HTML">
 
     <div class="skill-project-upload">
@@ -1038,197 +1143,37 @@
 </section>
 <!-- ========================= -->
 <!-- SCREEN 6 : EXPERIENCE -->
-<!-- ========================= -->
-
 <section id="experienceScreen">
-
     <header class="form-header">
-
-        <div class="form-top">
-
-            <h1>RESUME BUILDER</h1>
-
-            <p>STEP 5 OF 7</p>
-
-        </div>
-
-
-        <!-- Progress -->
-
-        <div class="progress">
-
-            <span class="active"></span>
-            <span class="active"></span>
-            <span class="active"></span>
-            <span class="active"></span>
-            <span class="active"></span>
-            <span></span>
-
-        </div>
-
+        <div class="form-top"><h1>RESUME BUILDER</h1><p>STEP 5 OF 7</p></div>
+        <div class="progress"><span class="active"></span><span class="active"></span><span class="active"></span><span class="active"></span><span class="active"></span><span></span><span></span></div>
     </header>
-
-
-    <!-- Heading -->
-
     <section class="form-intro">
-
         <h2>Experience</h2>
-
-        <p>
-            Add your work or internship experience.
-        </p>
-
+        <p>Add your work, internship, volunteering or other experience.</p>
     </section>
-
-
-    <!-- Experience Form -->
-
     <section class="form-container">
-
         <form id="experienceForm">
-
-
-            <!-- No Experience -->
-
-            <div class="experience-option">
-
-                <input
-                    type="checkbox"
-                    id="noExperience"
-                >
-
-                <label for="noExperience">
-                    I don't have experience yet
-                </label>
-
+            <div class="experience-question">
+                <p>Do you have any experience?</p>
+                <div class="experience-choice">
+                    <button type="button" id="experienceYes">YES</button>
+                    <button type="button" id="experienceNo">NO</button>
+                </div>
             </div>
-
-
-            <!-- Experience Fields -->
-
-            <div id="experienceFields">
-
-
-                <!-- Role -->
-
-                <div class="form-group">
-
-                    <label for="experienceRole">
-                        Role / Position
-                    </label>
-
-                    <input
-                        type="text"
-                        id="experienceRole"
-                        placeholder="Example: Web Development Intern"
-                    >
-
-                </div>
-
-
-                <!-- Organization -->
-
-                <div class="form-group">
-
-                    <label for="organization">
-                        Organization
-                    </label>
-
-                    <input
-                        type="text"
-                        id="organization"
-                        placeholder="Example: ABC Company"
-                    >
-
-                </div>
-
-
-                <!-- Description -->
-
-                <div class="form-group">
-
-                    <label for="experienceDescription">
-                        Description
-                    </label>
-
-                    <textarea
-                        id="experienceDescription"
-                        placeholder="Describe what you worked on..."
-                    ></textarea>
-
-                </div>
-
-
-                <!-- Dates -->
-
-                <div class="experience-dates">
-
-                    <div class="form-group">
-
-                        <label for="startYear">
-                            Start Year
-                        </label>
-
-                        <input
-                            type="text"
-                            id="startYear"
-                            placeholder="2025"
-                        >
-
-                    </div>
-
-
-                    <div class="form-group">
-
-                        <label for="endYear">
-                            End Year
-                        </label>
-
-                        <input
-                            type="text"
-                            id="endYear"
-                            placeholder="2026"
-                        >
-
-                    </div>
-
-                </div>
-
+            <div id="experienceFields" style="display:none;">
+                <div id="experienceEntries"></div>
+                <button type="button" id="addExperience" class="add-experience-button">+ ADD ANOTHER EXPERIENCE</button>
             </div>
-
-
-            <!-- Navigation -->
-
+            <div id="noExperienceMessage" class="no-experience-message" style="display:none;">No experience added. You can continue to the next step.</div>
             <div class="form-buttons">
-
-                <button
-                    type="button"
-                    id="backToSkills">
-
-                    ← BACK
-
-                </button>
-
-                <button
-                    type="button"
-                    id="nextToCertifications">
-
-                    NEXT →
-
-                </button>
-
+                <button type="button" id="backToSkills">← BACK</button>
+                <button type="button" id="nextToCertifications">NEXT →</button>
             </div>
-
         </form>
-
     </section>
-
 </section>
 
-    </section>
-
-<!-- ========================= -->
 <!-- SCREEN 7 : CERTIFICATIONS -->
 <!-- ========================= -->
 
@@ -1255,6 +1200,7 @@
             <span class="active"></span>
             <span class="active"></span>
             <span class="active"></span>
+            <span></span>
 
         </div>
 
@@ -1424,10 +1370,9 @@
 
     <button
         type="button"
-        id="generateResume"
-        style="display: none;">
+        id="continueFromCertification" style="display:none;">
 
-        GENERATE RESUME →
+        CONTINUE →
 
     </button>
 
@@ -1457,7 +1402,7 @@
 
     <section class="form-intro">
         <h2>Portfolio & Professional Links</h2>
-        <p>Add links or upload a portfolio PDF. This step is optional.</p>
+        <p>LinkedIn is required. Your portfolio website, GitHub and PDF are optional.</p>
     </section>
 
     <section class="form-container">
@@ -1468,7 +1413,7 @@
             </div>
             <div class="form-group">
                 <label for="linkedinUrl">LinkedIn profile</label>
-                <input type="url" id="linkedinUrl" placeholder="https://linkedin.com/in/yourname">
+                <input type="url" id="linkedinUrl" placeholder="https://linkedin.com/in/yourname" required>
             </div>
             <div class="form-group">
                 <label for="githubUrl">GitHub profile</label>
@@ -1624,7 +1569,7 @@
         <div id="previewProjects"></div>
     </div>
 
-    <div class="resume-section">
+    <div class="resume-section" id="previewCertificationsSection">
 
     <h3>CERTIFICATIONS</h3>
 
@@ -1651,7 +1596,17 @@
 </section>
 
 
-    </main>
+    
+
+<!-- CAREER STUDIO MODALS -->
+<div id="csModalLayer" class="cs-modal-layer" hidden>
+  <section class="cs-modal" role="dialog" aria-modal="true" aria-labelledby="csModalTitle">
+    <button type="button" class="cs-modal-close" id="csModalClose" aria-label="Close">×</button>
+    <h2 id="csModalTitle">Career Studio</h2>
+    <div id="csModalContent"></div>
+  </section>
+</div>
+</main>
 
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
